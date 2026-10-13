@@ -1,6 +1,7 @@
+require('dotenv').config();
 const { Client } = require('pg');
 
-const connectionString = 'postgresql://neondb_owner:npg_zTfS9Apmix4k@ep-cool-recipe-b67rh5rj-pooler.c-2.sa-east-1.aws.neon.tech/neondb?sslmode=require';
+const connectionString = process.env.DATABASE_URL;
 
 const client = new Client({
   connectionString,

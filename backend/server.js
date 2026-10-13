@@ -1,15 +1,16 @@
+require('dotenv').config();
 const express = require('express');
 const { Pool } = require('pg');
 const cors = require('cors');
 
 const app = express();
-const port = 3000;
+const port = process.env.PORT || 3000;
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
 const pool = new Pool({
-  connectionString: 'postgresql://neondb_owner:npg_zTfS9Apmix4k@ep-cool-recipe-b67rh5rj-pooler.c-2.sa-east-1.aws.neon.tech/neondb?sslmode=require',
+  connectionString: process.env.DATABASE_URL,
   ssl: {
     rejectUnauthorized: false
   }
