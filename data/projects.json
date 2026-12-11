@@ -1,0 +1,9 @@
+[
+  {
+    "title": "Portafolio personal",
+    "description": "Este sitio. Frontend en HTML, CSS y JavaScript sin frameworks, con un backend opcional en Node.js y Express sobre PostgreSQL para administrar proyectos con login (bcrypt + JWT).",
+    "technologies": ["HTML", "CSS", "JavaScript", "Node.js", "Express", "PostgreSQL"],
+    "url": "https://github.com/OGLingling/mi_portafolio",
+    "image_url": ""
+  }
+]

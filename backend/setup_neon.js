@@ -1,45 +1,29 @@
+// Crea las tablas en la base de datos indicada en DATABASE_URL.
+// El usuario admin se crea aparte con `npm run create-admin` (contraseña hasheada).
 require('dotenv').config();
 const { Client } = require('pg');
+const fs = require('fs');
+const path = require('path');
 
-const connectionString = process.env.DATABASE_URL;
+if (!process.env.DATABASE_URL) {
+    console.error('Falta DATABASE_URL en backend/.env');
+    process.exit(1);
+}
 
-const client = new Client({
-  connectionString,
-  ssl: {
-    rejectUnauthorized: false
-  }
-});
-
-const sql = `
-CREATE TABLE IF NOT EXISTS users (
-    id SERIAL PRIMARY KEY,
-    username VARCHAR(50) UNIQUE NOT NULL,
-    password VARCHAR(255) NOT NULL
-);
-
-INSERT INTO users (username, password) VALUES ('LazyEngineer', 'amoprogramar') ON CONFLICT (username) DO NOTHING;
-
-CREATE TABLE IF NOT EXISTS projects (
-    id SERIAL PRIMARY KEY,
-    title VARCHAR(255) NOT NULL,
-    image_url TEXT,
-    description TEXT,
-    url TEXT,
-    technologies TEXT
-);
-`;
+const sql = fs.readFileSync(path.join(__dirname, 'init.sql'), 'utf8');
 
 async function run() {
-  try {
-    await client.connect();
-    console.log('Connected to Neon!');
-    await client.query(sql);
-    console.log('Tables created successfully!');
-  } catch (err) {
-    console.error('Error:', err);
-  } finally {
-    await client.end();
-  }
+    const client = new Client({ connectionString: process.env.DATABASE_URL });
+    try {
+        await client.connect();
+        await client.query(sql);
+        console.log('Tablas creadas (o ya existían).');
+    } catch (err) {
+        console.error('Error:', err.message);
+        process.exitCode = 1;
+    } finally {
+        await client.end();
+    }
 }
 
 run();

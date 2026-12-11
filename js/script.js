@@ -1,6 +1,22 @@
 document.addEventListener('DOMContentLoaded', () => {
-    // API URL
-    const API_URL = 'http://localhost:3000/api';
+    // El backend solo existe en tu máquina. En GitHub Pages los proyectos se leen de data/projects.json.
+    const IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+    const API_URL = IS_LOCAL ? 'http://localhost:3000/api' : null;
+    const STATIC_PROJECTS_URL = 'data/projects.json';
+
+    // Token de sesión (JWT). sessionStorage: se borra al cerrar la pestaña.
+    function getToken() {
+        try { return sessionStorage.getItem('adminToken'); } catch { return null; }
+    }
+    function setToken(token) {
+        try {
+            if (token) sessionStorage.setItem('adminToken', token);
+            else sessionStorage.removeItem('adminToken');
+        } catch { /* almacenamiento no disponible */ }
+    }
+    function authHeaders() {
+        return { 'Content-Type': 'application/json', 'Authorization': `Bearer ${getToken()}` };
+    }
 
     document.getElementById('year').textContent = new Date().getFullYear();
 
@@ -21,9 +37,33 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const terminalBody = document.getElementById('terminal-body');
 
-    // 1. Manejo del Modo Admin - SIEMPRE inactivo al inicio
+    // 1. Manejo del Modo Admin
+    // En el sitio público no hay backend, así que el acceso admin no se muestra.
+    if (!IS_LOCAL) {
+        loginTrigger.remove();
+        document.querySelectorAll('.admin-only, #login-modal, #logout-modal').forEach(el => el.remove());
+    }
+
     let isEditMode = false;
-    document.body.classList.remove('edit-mode'); 
+    function setEditMode(active) {
+        isEditMode = active;
+        document.body.classList.toggle('edit-mode', active);
+        if (IS_LOCAL) loginTrigger.title = active ? 'Cerrar Sesión' : 'Acceso Admin';
+    }
+    setEditMode(IS_LOCAL && Boolean(getToken()));
+
+    // Si el token expiró, el backend responde 401: se cierra la sesión.
+    function handleUnauthorized(response) {
+        if (response.status === 401) {
+            setToken(null);
+            setEditMode(false);
+            alert('Tu sesión expiró. Vuelve a iniciar sesión.');
+            return true;
+        }
+        return false;
+    }
+
+    if (IS_LOCAL) {
 
     // Login Modal Handlers
     loginTrigger.addEventListener('click', () => {
@@ -58,9 +98,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Logout Action
     logoutBtn.addEventListener('click', () => {
-        isEditMode = false;
-        document.body.classList.remove('edit-mode');
-        loginTrigger.title = "Acceso Admin";
+        setToken(null);
+        setEditMode(false);
         logoutModal.classList.remove('show');
     });
 
@@ -77,16 +116,17 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             const data = await response.json();
             
-            if (data.success) {
-                isEditMode = true;
-                document.body.classList.add('edit-mode');
-                loginTrigger.title = "Cerrar Sesión";
+            if (data.success && data.token) {
+                setToken(data.token);
+                setEditMode(true);
                 loginModal.classList.remove('show');
                 usernameInput.value = '';
                 passwordInput.value = '';
                 loginError.style.display = 'none';
             } else {
-                loginError.textContent = "> Acceso denegado. Credenciales incorrectas.";
+                loginError.textContent = response.status === 429
+                    ? "> Demasiados intentos. Espera 15 minutos."
+                    : "> Acceso denegado. Credenciales incorrectas.";
                 loginError.style.display = 'block';
                 passwordInput.value = '';
             }
@@ -102,10 +142,13 @@ document.addEventListener('DOMContentLoaded', () => {
             loginBtn.click();
         }
     });
+    } // fin if (IS_LOCAL)
 
     // 2. Animación de Fondo - Canvas Partículas (Red neuronal)
     const canvas = document.getElementById('network-canvas');
     const ctx = canvas.getContext('2d');
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const MAX_PARTICLES = 90; // cada frame compara todas contra todas: sin tope, una pantalla 4K se arrastra
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
 
@@ -141,7 +184,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function initParticles() {
         particlesArray = [];
-        let numberOfParticles = (canvas.height * canvas.width) / 12000;
+        let numberOfParticles = Math.min((canvas.height * canvas.width) / 12000, MAX_PARTICLES);
         for (let i = 0; i < numberOfParticles; i++) {
             let size = (Math.random() * 2) + 1;
             let x = (Math.random() * ((innerWidth - size * 2) - (size * 2)) + size * 2);
@@ -173,7 +216,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function animateParticles() {
-        requestAnimationFrame(animateParticles);
+        if (!reduceMotion) requestAnimationFrame(animateParticles);
         ctx.clearRect(0, 0, innerWidth, innerHeight);
         for (let i = 0; i < particlesArray.length; i++) {
             particlesArray[i].update();
@@ -198,7 +241,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     let terminalAnimated = false;
-    const aboutText = "Soy un estudiante de ingenieria de software con inteligencia artificial, del instituto nacional Senati, aqui mostrare todo mi recorrido como programador tanto web como fullstack.";
+    const aboutText = "Soy estudiante de Ingeniería de Software con Inteligencia Artificial en SENATI. Aquí muestro mi recorrido como desarrollador web y full stack.";
 
     function runTerminalAnimation() {
         if(terminalAnimated) return;
@@ -292,11 +335,11 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('project-img').required = true;
     }
 
-    cancelEditBtn.addEventListener('click', resetFormState);
+    if (cancelEditBtn) cancelEditBtn.addEventListener('click', resetFormState);
 
     loadProjects();
 
-    form.addEventListener('submit', async (e) => {
+    if (form) form.addEventListener('submit', async (e) => {
         e.preventDefault();
 
         const title = document.getElementById('project-title').value;
@@ -326,15 +369,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const response = await fetch(endpoint, {
                     method: method,
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: authHeaders(),
                     body: JSON.stringify(projectData)
                 });
                 
+                if (handleUnauthorized(response)) return;
                 if(response.ok) {
                     resetFormState();
                     loadProjects(); // Recargar todos para mantener el orden correcto
                 } else {
-                    alert('Error del servidor al guardar el proyecto.');
+                    const data = await response.json().catch(() => ({}));
+                    alert(data.error || 'Error del servidor al guardar el proyecto.');
                 }
             } catch (err) {
                 alert('Error de conexión. Asegúrate que la base de datos y backend están corriendo.');
@@ -393,24 +438,63 @@ document.addEventListener('DOMContentLoaded', () => {
     // Guardar proyectos en memoria temporal para poder editarlos fácilmente
     let currentProjectsList = [];
 
+    function showGridMessage(text, color = 'var(--text-secondary)') {
+        const p = document.createElement('p');
+        p.style.color = color;
+        p.textContent = text;
+        projectsGrid.replaceChildren(p);
+    }
+
+    async function fetchProjects() {
+        // En local se intenta la API; si no está encendida (o estamos en GitHub Pages), se usa el JSON estático.
+        if (API_URL) {
+            try {
+                const response = await fetch(`${API_URL}/projects`);
+                if (response.ok) return await response.json();
+            } catch { /* backend apagado: se usa el JSON */ }
+        }
+        const response = await fetch(STATIC_PROJECTS_URL, { cache: 'no-cache' });
+        if (!response.ok) throw new Error('No se pudo leer data/projects.json');
+        return await response.json();
+    }
+
     async function loadProjects() {
-        projectsGrid.innerHTML = '';
+        projectsGrid.replaceChildren();
         try {
-            const response = await fetch(`${API_URL}/projects`);
-            if (response.ok) {
-                currentProjectsList = await response.json();
-                currentProjectsList.forEach(project => renderProject(project, false));
-            } else {
-                projectsGrid.innerHTML = '<p style="color:red">> Error cargando proyectos de la base de datos.</p>';
+            currentProjectsList = await fetchProjects();
+            if (currentProjectsList.length === 0) {
+                showGridMessage('> Próximamente nuevos proyectos.');
+                return;
             }
+            currentProjectsList.forEach(project => renderProject(project, false));
         } catch (err) {
-            projectsGrid.innerHTML = '<p style="color:var(--text-secondary)">> Sin conexión al backend PostgreSQL. Ejecuta el servidor para visualizar proyectos.</p>';
+            console.error(err);
+            showGridMessage('> No se pudieron cargar los proyectos.', 'var(--danger-color)');
         }
     }
 
+    // Solo se aceptan enlaces http(s) e imágenes data:/rutas relativas: evita javascript: y similares.
+    function safeUrl(value, { allowData = false } = {}) {
+        if (!value) return null;
+        if (allowData && /^data:image\/(jpeg|png|webp);base64,/.test(value)) return value;
+        try {
+            const parsed = new URL(value, location.href);
+            return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
+
+    // Todo el contenido se inserta con textContent/atributos, nunca con innerHTML: así no hay XSS.
     function renderProject(project, animateNew = false) {
-        const card = document.createElement('div');
-        card.classList.add('project-card');
+        const card = el('div', 'project-card');
         
         if (animateNew) {
             card.style.animation = 'scaleIn 0.5s ease-out forwards';
@@ -421,32 +505,58 @@ document.addEventListener('DOMContentLoaded', () => {
         
         card.dataset.id = project.id;
 
-        let techHTML = '';
-        project.technologies.forEach(tech => {
-            techHTML += `<span class="tech-tag">${tech}</span>`;
-        });
+        const imageSrc = safeUrl(project.image_url || project.imageUrl, { allowData: true });
+        if (imageSrc) {
+            const img = el('img', 'project-image');
+            img.src = imageSrc;
+            img.alt = project.title || 'Proyecto';
+            img.loading = 'lazy';
+            card.appendChild(img);
+        }
 
-        let linkHTML = project.url ? `<a href="${project.url}" target="_blank" class="btn-outline">Ver Repositorio</a>` : '';
-        let imageHTML = project.image_url ? `<img src="${project.image_url}" alt="${project.title}" class="project-image">` : project.imageUrl ? `<img src="${project.imageUrl}" alt="${project.title}" class="project-image">` : '';
+        // Los botones existen siempre en local; el CSS (.admin-only) los muestra solo en modo edición.
+        if (IS_LOCAL && project.id !== undefined) {
+            const actions = el('div', 'admin-actions admin-only');
+            actions.style.cssText = 'position: absolute; top: 15px; right: 15px; z-index: 10; display: flex; gap: 5px;';
 
-        card.innerHTML = `
-            ${imageHTML}
-            <div class="admin-actions admin-only" style="position: absolute; top: 15px; right: 15px; z-index: 10; display: flex; gap: 5px;">
-                <button class="edit-btn" onclick="editProject('${project.id}')" title="Editar proyecto" style="background: rgba(255, 189, 46, 0.1); color: #ffbd2e; border: 1px solid rgba(255, 189, 46, 0.3); padding: 8px 12px; border-radius: 6px; cursor: pointer; transition: all 0.3s;"><i class="fas fa-edit"></i></button>
-                <button class="delete-btn" onclick="deleteProject('${project.id}')" title="Eliminar proyecto" style="position: relative; top: 0; right: 0;"><i class="fas fa-trash"></i></button>
-            </div>
-            <h3>${project.title}</h3>
-            <p>${project.description}</p>
-            <div class="project-tech">
-                ${techHTML}
-            </div>
-            ${linkHTML}
-        `;
+            const editBtn = el('button', 'edit-btn');
+            editBtn.type = 'button';
+            editBtn.title = 'Editar proyecto';
+            editBtn.style.cssText = 'background: rgba(255, 189, 46, 0.1); color: #ffbd2e; border: 1px solid rgba(255, 189, 46, 0.3); padding: 8px 12px; border-radius: 6px; cursor: pointer; transition: all 0.3s;';
+            editBtn.appendChild(el('i', 'fas fa-edit'));
+            editBtn.addEventListener('click', () => editProject(project.id));
+
+            const deleteBtn = el('button', 'delete-btn');
+            deleteBtn.type = 'button';
+            deleteBtn.title = 'Eliminar proyecto';
+            deleteBtn.style.cssText = 'position: relative; top: 0; right: 0;';
+            deleteBtn.appendChild(el('i', 'fas fa-trash'));
+            deleteBtn.addEventListener('click', () => deleteProject(project.id));
+
+            actions.append(editBtn, deleteBtn);
+            card.appendChild(actions);
+        }
+
+        card.appendChild(el('h3', null, project.title || ''));
+        card.appendChild(el('p', null, project.description || ''));
+
+        const techContainer = el('div', 'project-tech');
+        (project.technologies || []).forEach(tech => techContainer.appendChild(el('span', 'tech-tag', tech)));
+        card.appendChild(techContainer);
+
+        const link = safeUrl(project.url);
+        if (link) {
+            const a = el('a', 'btn-outline', 'Ver Repositorio');
+            a.href = link;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            card.appendChild(a);
+        }
 
         projectsGrid.appendChild(card);
     }
 
-    window.editProject = function(id) {
+    function editProject(id) {
         // Buscar proyecto
         const proj = currentProjectsList.find(p => p.id == id);
         if (!proj) return;
@@ -466,14 +576,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Scroll suave al formulario
         document.getElementById('agregar').scrollIntoView({ behavior: 'smooth' });
-    };
+    }
 
-    window.deleteProject = async function(id) {
+    async function deleteProject(id) {
         if(confirm('¿Eliminar registro del proyecto de la base de datos?')) {
             try {
                 const response = await fetch(`${API_URL}/projects/${id}`, {
-                    method: 'DELETE'
+                    method: 'DELETE',
+                    headers: authHeaders()
                 });
+                if (handleUnauthorized(response)) return;
                 if (response.ok) {
                     const card = document.querySelector(`.project-card[data-id="${id}"]`);
                     if(card) {
@@ -490,5 +602,5 @@ document.addEventListener('DOMContentLoaded', () => {
                 alert("Error de red.");
             }
         }
-    };
+    }
 });

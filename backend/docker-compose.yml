@@ -1,13 +1,13 @@
-version: '3.8'
+# Base de datos local. Las credenciales se leen de backend/.env (no se suben a git).
 services:
   db:
     image: postgres:15
     environment:
-      POSTGRES_USER: lazyengineer
-      POSTGRES_PASSWORD: amoprogramar
-      POSTGRES_DB: portafolio
+      POSTGRES_USER: ${POSTGRES_USER:?Define POSTGRES_USER en .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: ${POSTGRES_DB:-portafolio}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql
